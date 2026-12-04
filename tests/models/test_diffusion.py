@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import torch
 from loguru import logger
 
@@ -7,6 +9,14 @@ from mlcast.models.diffusion import (
     DiffusionScheduler,
     LatentDiffusionNet,
 )
+from mlcast.models.diffusion.diagnostics import (
+    build_moving_blob_latent,
+    build_oracle_diffusion_net,
+    plot_reverse_chain_errors,
+    run_reverse_chain,
+    save_reverse_chain_animation,
+)
+from mlcast.models.diffusion.scheduler import extract_schedule_value
 
 
 def _build_diffusion_net(
@@ -39,6 +49,48 @@ def test_latent_diffusion_net_api() -> None:
         predicted_noise = diffusion_net(noised_target, diffusion_step_index, input_latents)
 
     assert predicted_noise.shape == noised_target.shape
+
+
+def test_oracle_denoiser_recovers_clean_latent(plot_dir: Path | None) -> None:
+    """Sampling with a perfect denoiser must follow the forward process back to the clean latent (0.1.1).
+
+    With the exact noise, the sampler's predicted clean latent is exact at every step, and each
+    reverse step must land on the forward-process state of the previous step,
+    ``x_k = sqrt(alpha_bar_k) * x_0 + sqrt(1 - alpha_bar_k) * noise``, for one fixed noise. Only
+    checking the final output would not be enough: the last step recovers ``x_0`` whatever the
+    earlier steps did. Checking every step catches wrong schedule indices or reverse-step formulas.
+    """
+    torch.manual_seed(0)
+    n_diffusion_steps = 200
+    clean_latent = build_moving_blob_latent(n_steps=3, height=32, width=32)
+    net = build_oracle_diffusion_net(clean_latent, n_diffusion_steps=n_diffusion_steps)
+    input_latents = torch.randn(1, 1, 2, *clean_latent.shape[-2:])
+
+    chain = run_reverse_chain(net, input_latents, output_shape=tuple(clean_latent.shape))
+
+    assert chain.steps == list(reversed(range(n_diffusion_steps)))
+    torch.testing.assert_close(chain.final_latent, clean_latent, atol=1e-4, rtol=0)
+    for predicted_clean_latent in chain.predicted_clean_latents:
+        torch.testing.assert_close(predicted_clean_latent, clean_latent, atol=1e-4, rtol=0)
+
+    # The noise implied by the starting latent stays fixed along the chain.
+    first_step_index = torch.full((1,), chain.steps[0], dtype=torch.long)
+    sqrt_alpha = extract_schedule_value(net.sqrt_alphas_cumprod, first_step_index, clean_latent.shape)
+    sqrt_one_minus_alpha = extract_schedule_value(
+        net.sqrt_one_minus_alphas_cumprod, first_step_index, clean_latent.shape
+    )
+    noise = (chain.noisy_latents[0] - sqrt_alpha * clean_latent) / sqrt_one_minus_alpha
+    for step, noisy_latent in zip(chain.steps, chain.noisy_latents, strict=True):
+        step_index = torch.full((1,), step, dtype=torch.long)
+        expected = (
+            extract_schedule_value(net.sqrt_alphas_cumprod, step_index, clean_latent.shape) * clean_latent
+            + extract_schedule_value(net.sqrt_one_minus_alphas_cumprod, step_index, clean_latent.shape) * noise
+        )
+        torch.testing.assert_close(noisy_latent, expected, atol=1e-4, rtol=0)
+
+    if plot_dir is not None:
+        plot_reverse_chain_errors(chain, clean_latent).savefig(plot_dir / "0.1.1_oracle_reverse_chain_errors.png")
+        save_reverse_chain_animation(chain, clean_latent, plot_dir / "0.1.1_oracle_reverse_chain.gif")
 
 
 def test_denoiser_warns_once_when_context_time_differs() -> None:

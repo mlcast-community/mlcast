@@ -2423,6 +2423,7 @@ cpu = [
 dev = [
     { name = "aiohttp" },
     { name = "fsspec" },
+    { name = "matplotlib" },
     { name = "mypy" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -2467,6 +2468,7 @@ requires-dist = [
     { name = "ipykernel", specifier = ">=6.29.5" },
     { name = "jaxtyping", specifier = ">=0.2" },
     { name = "loguru", specifier = ">=0.7.3" },
+    { name = "matplotlib", marker = "extra == 'dev'", specifier = ">=3.8" },
     { name = "mlflow", extras = ["mlflow"], specifier = ">=3.11.1" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1" },
     { name = "numpy", specifier = ">=2.2.6" },

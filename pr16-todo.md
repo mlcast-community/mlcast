@@ -10,13 +10,13 @@ is good.
 
 Every step also produces a plot or animation that shows what the model is doing, so a passing
 check can be inspected by eye:
-- [ ] **0.0 Plot output for tests:** a pytest option / fixture (e.g. `--plot-dir DIR`, or the
+- [x] **0.0 Plot output for tests:** a pytest option / fixture (e.g. `--plot-dir DIR`, or the
   `MLCAST_TEST_PLOT_DIR` environment variable) that tests use to write figures (PNG) and
   animations (GIF via matplotlib's `PillowWriter`). Without it, plotting is skipped, so CI stays
   fast; CI can optionally run once with it and upload the directory as an artifact.
 
 ### 0.1 Fast unit tests (CPU, run in CI), in `tests/models/test_diffusion.py`
-- [ ] **0.1.1 Oracle denoiser:** a denoiser that returns the true added noise must make
+- [x] **0.1.1 Oracle denoiser:** a denoiser that returns the true added noise must make
   `DiffusionSampler` recover the clean latent from the last diffusion step (checks schedule,
   `q_sample` and the reverse step).
   *Plot:* animation of the reverse chain from pure noise to the clean latent, next to the target;

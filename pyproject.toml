@@ -66,6 +66,7 @@ optional-dependencies.cpu = [
 optional-dependencies.dev = [
   "aiohttp>=3.9.3",
   "fsspec>=2024.2",
+  "matplotlib>=3.8",
   "mypy>=1",
   "pre-commit>=3.5",
   "pytest>=8",
