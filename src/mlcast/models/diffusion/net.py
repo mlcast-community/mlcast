@@ -13,19 +13,40 @@ from mlcast.models.diffusion.scheduler import DiffusionScheduler, extract_schedu
 class LatentDiffusionNet(nn.Module):
     """Trainable latent diffusion denoising network.
 
-    The network learns to forecast future latents (from the autoencoder) by
-    learning to remove noise from them, given the latents of the input history.
-    It combines three parts:
+    The network learns to forecast latent representations of future timesteps
+    of the field(s) being modelled, given a latent representation of past
+    timesteps. It is trained as a denoiser: a forward diffusion process
+    gradually destroys a clean future latent by mixing in Gaussian noise over
+    a fixed number of *diffusion steps*, and the network learns to predict the
+    noise that was added up to a given diffusion step, conditioned on the past
+    latents. At inference time, repeatedly removing the predicted noise,
+    starting from pure noise, generates a forecast; each new noise draw gives
+    a different realisation, so an ensemble is obtained by sampling several
+    times.
 
-    - ``scheduler`` defines the noise schedule: for each diffusion step index
-      ``k`` in ``[0, n_diffusion_steps)`` how much of the clean signal is kept
-      and how much Gaussian noise is mixed in. Noise grows with the index:
-      index 0 is almost clean, and with enough steps (e.g. 1000 with the
-      default betas) the last index is almost pure noise. The schedule tensors are copied into
-      registered buffers at construction, so the scheduler object itself is
-      not kept.
-    - ``conditioner`` turns the input-history latents into a conditioning
-      context. It is the only part that sees the input history.
+    How much noise is mixed in is set by a *noise schedule*: a fixed sequence
+    of noise variances, one per diffusion step, that grows with the step
+    index, so that after the last step the latent is almost pure noise.
+    Because the steps compound, a clean latent can be noised to any given step
+    in a single jump, as a weighted sum of the clean latent and Gaussian noise
+    whose weights follow from the schedule. Training uses this to pick a
+    random diffusion step for each sample; at inference the steps are walked
+    back from the last one to the first.
+
+    It is built of three components:
+
+    - ``scheduler`` holds the noise schedule (linear in the noise variance by
+      default, from ``beta_start`` to ``beta_end`` over ``n_diffusion_steps``
+      steps). Its tensors are copied into registered buffers at construction,
+      so the scheduler object itself is not kept.
+    - ``conditioner`` encodes the latents of the past timesteps into
+      conditioning features for the denoiser, one feature map per input
+      timestep with the same spatial layout. It may combine information across
+      input timesteps and neighbouring locations (``ConditionerNet`` does both,
+      with a few residual 3D convolutions), but relating these features to the
+      forecast timesteps is left to the denoiser. The features are the
+      denoiser's only view of the past, so they are what makes the generated
+      sample a forecast for this particular input history.
     - ``denoiser`` predicts the noise in a noised forecast latent, given the
       diffusion step index and the conditioning context (which it resizes
       along time to the forecast length if they differ).
