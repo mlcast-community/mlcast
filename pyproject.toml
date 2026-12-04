@@ -36,6 +36,7 @@ dependencies = [
   "beartype>=0.18",
   "bottleneck>=1.6",
   "cf-xarray>=0.10",
+  "einops>=0.8",
   "etils>=1.13",
   "fiddle>=0.3",
   "importlib-resources>=5",
@@ -65,6 +66,7 @@ optional-dependencies.cpu = [
 optional-dependencies.dev = [
   "aiohttp>=3.9.3",
   "fsspec>=2024.2",
+  "matplotlib>=3.8",
   "mypy>=1",
   "pre-commit>=3.5",
   "pytest>=8",
@@ -96,6 +98,7 @@ scripts.mlcast = "mlcast.__main__:cli"
 
 [dependency-groups]
 dev = [
+  "pre-commit>=4.6",
   "pytest>=9.0.3",
 ]
 mlflow = [  ]

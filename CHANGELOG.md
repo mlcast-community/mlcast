@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+This adds two-stage latent diffusion training on top of a sequence-first data layer, and requires an explicit
+base config on the CLI. It has breaking changes; see [UPGRADING.md](UPGRADING.md#v020--unreleased).
+
+### Added
+
+- Latent diffusion: an autoencoder (`AutoencoderNet`, `Encoder`, `Decoder`), latent diffusion components
+  (`LatentDiffusionNet`, `DenoiserUNet`, `ConditionerNet`, `DiffusionScheduler`, `DiffusionSampler`,
+  `ExponentialMovingAverage`), the task modules `ReconstructionTaskModule` and `LatentSpaceForecastingTaskModule`, and
+  the two-stage `latent_diffusion_experiment` config.
+  [\#16](https://github.com/mlcast-community/mlcast/pull/16), @leifdenby
+
+### Changed
+
+- **Breaking:** the data layer is sequence-first. `SourceDataIndexedDataset` is replaced by
+  `SourceDataIndexedSequenceDataset` (and `SourceDataRandomSamplingDataset` by `SourceDataRandomSequenceDataset`)
+  in `mlcast.data.sequence`, which return a single `sequence_steps`-long tensor. `ForecastingDataset` and
+  `ReconstructionDataset` turn sequences into task samples, and `SourceDataDataModule` is replaced by
+  `ForecastingDataModule` and `ReconstructionDataModule` (taking `sequence_dataset_factory`, plus the
+  `train_selector` / `eval_selector` arguments).
+  [\#16](https://github.com/mlcast-community/mlcast/pull/16), @leifdenby
+- **Breaking:** forecasting models take `input_steps`, `forecast_steps` and `ensemble_size` at init and return
+  an explicit ensemble dimension `(B, T, M, C, H, W)`. `NowcastLightningModule` is replaced by
+  `ObservationSpaceForecastingTaskModule` in `mlcast.modules.forecasting`.
+  [\#16](https://github.com/mlcast-community/mlcast/pull/16), @leifdenby
+- **Breaking:** `training_experiment` is renamed `convgru_training_experiment` (in `mlcast.config.archetype`),
+  and `mlcast train` requires an explicit `--config config:<name>` or `--config path/to/config.yaml`.
+  [\#16](https://github.com/mlcast-community/mlcast/pull/16), @leifdenby
+- Logged metric names use `/` as separator (e.g. `val/loss`, `val/rec_loss`).
+  [\#16](https://github.com/mlcast-community/mlcast/pull/16), @leifdenby
+
 ## v0.2.0 - 2026-11-04
 
 This release folds the dataset sampler into `mlcast`: `mlcast build-sampling-index` and

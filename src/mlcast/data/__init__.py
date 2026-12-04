@@ -9,19 +9,54 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .source_data_datamodule import SourceDataDataModule
-    from .source_data_datasets import SourceDataIndexedDataset
+    from .datamodules import ForecastingDataModule, ReconstructionDataModule
+    from .forecasting import ForecastingDataset
+    from .reconstruction import ReconstructionDataset
+    from .sequence import (
+        SourceDataIndexedSequenceDataset,
+        SourceDataRandomSequenceDataset,
+        SourceDataSequenceDatasetBase,
+    )
 
-__all__ = ["SourceDataDataModule", "SourceDataIndexedDataset"]
+__all__ = [
+    "ForecastingDataModule",
+    "ForecastingDataset",
+    "ReconstructionDataModule",
+    "ReconstructionDataset",
+    "SourceDataIndexedSequenceDataset",
+    "SourceDataRandomSequenceDataset",
+    "SourceDataSequenceDatasetBase",
+]
 
 _LAZY_ATTRS = {
-    "SourceDataDataModule": ".source_data_datamodule",
-    "SourceDataIndexedDataset": ".source_data_datasets",
+    "ForecastingDataModule": ".datamodules",
+    "ReconstructionDataModule": ".datamodules",
+    "ForecastingDataset": ".forecasting",
+    "ReconstructionDataset": ".reconstruction",
+    "SourceDataIndexedSequenceDataset": ".sequence",
+    "SourceDataRandomSequenceDataset": ".sequence",
+    "SourceDataSequenceDatasetBase": ".sequence",
 }
 
 
 def __getattr__(name: str) -> object:
-    """Import the public classes on first access."""
+    """Import the public classes on first access.
+
+    Parameters
+    ----------
+    name : str
+        Attribute name requested from the package.
+
+    Returns
+    -------
+    object
+        The lazily imported public class.
+
+    Raises
+    ------
+    AttributeError
+        If ``name`` is not a public attribute of the package.
+    """
     if name in _LAZY_ATTRS:
         value = getattr(import_module(_LAZY_ATTRS[name], __name__), name)
         globals()[name] = value
