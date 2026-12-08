@@ -5,7 +5,7 @@ one, `nan_count`, `sum`, `mean`, and `frac_wet`, each in O(1) per window
 amortized via a prefix-sum (cumsum) trick. The survivors (those passing
 the `max_nan`, stride, and time-continuity filters) are written to a
 sampling index (a parquet file) whose contract is defined in
-`sampling_index_spec`. Downstream, `SourceDataIndexedDataset` reads the index
+`sampling_index_spec`. Downstream, `SourceDataIndexedSequenceDataset` reads the index
 and an `ImportanceSelector` (see `selection`) selects candidates by the `mean`
 column; no separate sampling pass is needed.
 

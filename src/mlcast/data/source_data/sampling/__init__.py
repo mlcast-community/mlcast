@@ -5,7 +5,7 @@ source Zarr (its corner ``t, x, y``) together with its *sample stats*
 (``nan_count``, ``sum``, ``mean``, ``frac_wet``); the *sampling parameters*
 used to build it are stored in the file's metadata. It is written offline by
 ``mlcast build-sampling-index`` and consumed at training time by
-:class:`~mlcast.data.source_data_datasets.SourceDataIndexedDataset`.
+:class:`~mlcast.data.sequence.SourceDataIndexedSequenceDataset`.
 
 - :mod:`.sampling_index_spec` — the canonical sampling-index contract (column
   schema + validated sampling parameters), read by the dataset instead of

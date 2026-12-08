@@ -1,7 +1,51 @@
+import os
 from pathlib import Path
 
 import pytest
 import xarray as xr
+
+PLOT_DIR_ENV_VAR = "MLCAST_TEST_PLOT_DIR"
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Add the ``--plot-dir`` option for writing diagnostic plots from tests.
+
+    Parameters
+    ----------
+    parser : pytest.Parser
+        The pytest command-line parser.
+    """
+    parser.addoption(
+        "--plot-dir",
+        default=None,
+        help=(
+            "Directory to write diagnostic plots and animations to. "
+            f"Can also be set with the {PLOT_DIR_ENV_VAR} environment variable. "
+            "Without it, tests skip plotting."
+        ),
+    )
+
+
+@pytest.fixture(scope="session")
+def plot_dir(request: pytest.FixtureRequest) -> Path | None:
+    """Return the directory for diagnostic plots, or ``None`` to skip plotting.
+
+    Parameters
+    ----------
+    request : pytest.FixtureRequest
+        The pytest request, used to read the ``--plot-dir`` option.
+
+    Returns
+    -------
+    Path or None
+        The (created) plot directory, or ``None`` if plotting is disabled.
+    """
+    value = request.config.getoption("--plot-dir") or os.environ.get(PLOT_DIR_ENV_VAR)
+    if not value:
+        return None
+    path = Path(value)
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 @pytest.fixture(scope="session")
