@@ -65,18 +65,36 @@ class UpBlock(nn.Module):
         return self.conv(x)
 
 
-class _UNetBase(nn.Module):
-    """Shared 2D encoder, decoder and sliding input window."""
+class UNetModel(nn.Module):
+    """Autoregressive U-Net for deterministic and ensemble nowcasting.
+
+    Parameters
+    ----------
+    input_channels : int, optional
+        Number of variables per frame. Multiple members require one variable.
+    input_steps : int, optional
+        Number of past frames stacked along the channel axis.
+    base_channels : int, optional
+        Number of feature channels at the first level.
+    num_blocks : int, optional
+        Number of downsampling and matching upsampling stages.
+    kernel_size : int, optional
+        Positive odd side length for the convolution kernels.
+    noise_channels : int, optional
+        Gaussian fields sampled per member at each step. Zero selects deterministic forecasts.
+    noise_scale : float, optional
+        Standard deviation of the fields. Zero disables stochastic variation.
+    """
 
     def __init__(
         self,
-        input_channels: int,
-        input_steps: int,
-        base_channels: int,
-        num_blocks: int,
-        kernel_size: int,
-        noise_channels: int,
-        noise_scale: float,
+        input_channels: int = 1,
+        input_steps: int = 6,
+        base_channels: int = 32,
+        num_blocks: int = 4,
+        kernel_size: int = 3,
+        noise_channels: int = 0,
+        noise_scale: float = 1.0,
     ) -> None:
         super().__init__()
         if input_channels < 1:
@@ -89,6 +107,11 @@ class _UNetBase(nn.Module):
             raise ValueError("num_blocks must be at least 1.")
         if kernel_size < 1 or kernel_size % 2 != 1:
             raise ValueError("kernel_size must be a positive odd integer.")
+
+        if noise_channels < 0:
+            raise ValueError("noise_channels must be non-negative.")
+        if not math.isfinite(noise_scale) or noise_scale < 0:
+            raise ValueError("noise_scale must be finite and non-negative.")
 
         self.input_channels = input_channels
         self.input_steps = input_steps
@@ -190,71 +213,3 @@ class _UNetBase(nn.Module):
             return forecasts
         # repeat_interleave groups members by sample. CRPS expects members on axis 2.
         return forecasts.reshape(batch, members, steps, height, width).transpose(1, 2).contiguous()
-
-
-class UNetModel(_UNetBase):
-    """Deterministic autoregressive U-Net with a linear output layer.
-
-    Parameters
-    ----------
-    input_channels : int, optional
-        Number of variables per frame.
-    input_steps : int, optional
-        Number of past frames stacked along the channel axis.
-    base_channels : int, optional
-        Feature channels at the first level, doubled after each pooling step.
-    num_blocks : int, optional
-        Number of downsampling and matching upsampling stages.
-    kernel_size : int, optional
-        Positive odd side length for the convolution kernels.
-    """
-
-    def __init__(
-        self,
-        input_channels: int = 1,
-        input_steps: int = 6,
-        base_channels: int = 32,
-        num_blocks: int = 4,
-        kernel_size: int = 3,
-    ) -> None:
-        super().__init__(input_channels, input_steps, base_channels, num_blocks, kernel_size, 0, 0.0)
-
-
-class StochasticUNetModel(_UNetBase):
-    """Autoregressive U-Net with fresh Gaussian noise per member and forecast step.
-
-    Parameters
-    ----------
-    input_channels : int, optional
-        Number of variables per frame. Multiple members require one variable.
-    input_steps : int, optional
-        Number of past frames stacked along the channel axis.
-    base_channels : int, optional
-        Number of feature channels at the first level.
-    num_blocks : int, optional
-        Number of downsampling and matching upsampling stages.
-    kernel_size : int, optional
-        Positive odd side length for the convolution kernels.
-    noise_channels : int, optional
-        Number of independent Gaussian fields appended to each input window.
-    noise_scale : float, optional
-        Standard deviation of the fields. Zero disables stochastic variation.
-    """
-
-    def __init__(
-        self,
-        input_channels: int = 1,
-        input_steps: int = 6,
-        base_channels: int = 32,
-        num_blocks: int = 4,
-        kernel_size: int = 3,
-        noise_channels: int = 4,
-        noise_scale: float = 1.0,
-    ) -> None:
-        if noise_channels < 1:
-            raise ValueError("noise_channels must be at least 1.")
-        if not math.isfinite(noise_scale) or noise_scale < 0:
-            raise ValueError("noise_scale must be finite and non-negative.")
-        super().__init__(
-            input_channels, input_steps, base_channels, num_blocks, kernel_size, noise_channels, noise_scale
-        )

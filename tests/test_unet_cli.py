@@ -10,18 +10,14 @@ import pytest
 import xarray as xr
 
 from mlcast.config import load_yaml_config, validate_config
-from mlcast.models import StochasticUNetModel, UNetModel
+from mlcast.models import UNetModel
 
 
 @pytest.mark.parametrize(
-    "fiddler, model_cls, loss_class",
-    [
-        ("use_unet", UNetModel, "mse"),
-        ("use_stochastic_unet", StochasticUNetModel, "crps"),
-        ("use_stochastic_unet", StochasticUNetModel, "afcrps"),
-    ],
+    "members, loss_class",
+    [(1, "mse"), (4, "crps"), (4, "afcrps")],
 )
-def test_unet_cli(tmp_path: Path, fiddler: str, model_cls: type, loss_class: str) -> None:
+def test_unet_cli(tmp_path: Path, members: int, loss_class: str) -> None:
     """Run one train, validation and test batch without a remote dataset."""
     store = tmp_path / "rain.zarr"
     index = tmp_path / "index.parquet"
@@ -44,7 +40,7 @@ def test_unet_cli(tmp_path: Path, fiddler: str, model_cls: type, loss_class: str
         "set:data.dataset_factory.forecast_steps=20",
         "set:data.dataset_factory.width=16",
         "set:data.dataset_factory.height=16",
-        f"fiddler:{fiddler}(base_channels=4,num_blocks=2)",
+        f"fiddler:use_unet(base_channels=4,num_blocks=2,ensemble_size={members})",
         "set:data.batch_size=1",
         "set:data.num_workers=0",
         "set:trainer.accelerator='cpu'",
@@ -60,7 +56,9 @@ def test_unet_cli(tmp_path: Path, fiddler: str, model_cls: type, loss_class: str
     assert result.returncode == 0, result.stdout + result.stderr
     cfg = load_yaml_config(tmp_path / "config.yaml")
     validate_config(cfg)
-    assert cfg.pl_module.network.__fn_or_cls__ is model_cls
+    assert cfg.pl_module.network.__fn_or_cls__ is UNetModel
+    assert cfg.pl_module.ensemble_size == members
+    assert cfg.pl_module.network.noise_channels == (0 if members == 1 else 4)
     assert cfg.pl_module.network.input_steps == 4
     assert cfg.pl_module.loss_class == loss_class
     assert cfg.pl_module.loss_params == (None if loss_class == "mse" else {"temporal_lambda": 0.01})

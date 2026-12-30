@@ -16,7 +16,7 @@ import math
 import fiddle as fdl
 from loguru import logger
 
-from ..models.unet import StochasticUNetModel, UNetModel
+from ..models.unet import UNetModel
 
 
 def validate_config(cfg: fdl.Config) -> None:
@@ -93,21 +93,23 @@ def validate_config(cfg: fdl.Config) -> None:
 
     # Contract 5: The U-Net stacks a fixed number of frames in its first convolution.
     network_cls = fdl.get_callable(network) if isinstance(network, fdl.Buildable) else None
-    if network_cls in (UNetModel, StochasticUNetModel) and network.input_steps != dataset_factory.input_steps:
+    if network_cls is not UNetModel:
+        return
+    if network.input_steps != dataset_factory.input_steps:
         raise ValueError(
             f"U-Net input_steps ({network.input_steps}) must match dataset input_steps "
             f"({dataset_factory.input_steps}). Set the dataset window before selecting the U-Net."
         )
 
     # Later flags can override the settings chosen by a fiddler.
-    if network_cls is UNetModel:
+    if network.noise_channels == 0:
         if pl_module.ensemble_size != 1:
             raise ValueError("Deterministic U-Net training requires ensemble_size=1.")
         # CRPS treats the channel axis as members. For a deterministic model these are variables.
         loss = str(pl_module.loss_class).lower()
         if loss == "afcrps" or (loss == "crps" and num_vars > 1):
-            raise ValueError("Select the ensemble with use_stochastic_unet for afCRPS or ensemble CRPS.")
-    elif network_cls is StochasticUNetModel:
+            raise ValueError("Select an ensemble with use_unet(ensemble_size=4) for afCRPS or ensemble CRPS.")
+    else:
         temporal_lambda = (pl_module.loss_params or {}).get("temporal_lambda", 0)
         validate_unet_ensemble(num_vars, pl_module.ensemble_size, temporal_lambda)
         if temporal_lambda > 0 and dataset_factory.forecast_steps < 2:

@@ -9,8 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add an autoregressive U-Net for deterministic and ensemble nowcasting
-  (`use_unet` and `use_stochastic_unet`).
+- Add an autoregressive U-Net for deterministic and ensemble nowcasting (`use_unet`).
 
 ## v0.2.0 - 2026-11-04
 

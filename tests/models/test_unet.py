@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from mlcast.losses import CRPS, build_loss
-from mlcast.models.unet import StochasticUNetModel, UNetModel
+from mlcast.models.unet import UNetModel
 
 
 @pytest.mark.parametrize(
@@ -29,7 +29,7 @@ def test_unet_forward_backward(channels: int, height: int, width: int) -> None:
 @pytest.mark.parametrize("ensemble_size", [1, 4, 10])
 def test_stochastic_unet_output_shape(ensemble_size: int) -> None:
     """Single and ensemble output conventions match MLCast."""
-    model = StochasticUNetModel(input_channels=1, input_steps=3, base_channels=4, num_blocks=2, noise_channels=2)
+    model = UNetModel(input_channels=1, input_steps=3, base_channels=4, num_blocks=2, noise_channels=2)
     x = torch.randn(2, 3, 1, 17, 19)
     prediction = model(x, steps=2, ensemble_size=ensemble_size)
 
@@ -38,7 +38,7 @@ def test_stochastic_unet_output_shape(ensemble_size: int) -> None:
 
 def test_stochastic_unet_crps_backward() -> None:
     """Stochastic output supports the existing differentiable CRPS loss."""
-    model = StochasticUNetModel(input_channels=1, input_steps=3, base_channels=4, num_blocks=2, noise_channels=2)
+    model = UNetModel(input_channels=1, input_steps=3, base_channels=4, num_blocks=2, noise_channels=2)
     x = torch.randn(2, 3, 1, 17, 19)
     target = torch.randn(2, 2, 1, 17, 19)
     prediction = model(x, steps=2, ensemble_size=4)
@@ -52,7 +52,7 @@ def test_stochastic_unet_crps_backward() -> None:
 def test_stochastic_members_differ() -> None:
     """Nonzero noise should yield at least two different members."""
     torch.manual_seed(1234)
-    model = StochasticUNetModel(input_channels=1, input_steps=3, base_channels=4, num_blocks=2, noise_channels=2)
+    model = UNetModel(input_channels=1, input_steps=3, base_channels=4, num_blocks=2, noise_channels=2)
     x = torch.randn(1, 3, 1, 17, 19)
     prediction = model(x, steps=2, ensemble_size=4)
 
@@ -66,7 +66,7 @@ def test_unet_rejects_mismatched_input_steps() -> None:
 
 
 def test_stochastic_unet_rejects_multi_variable_ensemble() -> None:
-    model = StochasticUNetModel(input_channels=2, input_steps=3, base_channels=4, num_blocks=2)
+    model = UNetModel(noise_channels=4, input_channels=2, input_steps=3, base_channels=4, num_blocks=2)
     with pytest.raises(ValueError, match="only for one output channel"):
         model(torch.randn(1, 3, 2, 16, 16), steps=2, ensemble_size=3)
 
@@ -82,7 +82,7 @@ def test_sliding_window_preserves_channel_order() -> None:
 
 def test_stochastic_members_stay_with_their_sample() -> None:
     """Verify batch and time order without relying on learned weights."""
-    model = StochasticUNetModel(input_steps=1, base_channels=4, num_blocks=1, noise_channels=1)
+    model = UNetModel(input_steps=1, base_channels=4, num_blocks=1, noise_channels=1)
     x = torch.tensor([1.0, 7.0]).reshape(2, 1, 1, 1, 1)
     with patch.object(model, "_predict_one_step", side_effect=lambda window: window[:, :1] + 1):
         y = model(x, steps=2, ensemble_size=3)
@@ -93,8 +93,7 @@ def test_stochastic_members_stay_with_their_sample() -> None:
 @pytest.mark.parametrize("loss_class", ["mse", "crps", "afcrps"])
 def test_unet_sequence_mask(loss_class: str) -> None:
     """A missing pixel stays excluded at every step and for every member."""
-    cls = UNetModel if loss_class == "mse" else StochasticUNetModel
-    model = cls(input_steps=4, base_channels=4, num_blocks=2)
+    model = UNetModel(noise_channels=0 if loss_class == "mse" else 4, input_steps=4, base_channels=4, num_blocks=2)
     prediction = model(torch.randn(2, 4, 1, 13, 15), steps=3, ensemble_size=4)
     target = torch.randn(2, 3, 1, 13, 15)
     mask = torch.ones(2, 1, 1, 13, 15)
@@ -118,4 +117,4 @@ def test_bad_kernel_size(kernel_size: int) -> None:
 
 def test_bad_noise_scale() -> None:
     with pytest.raises(ValueError, match="noise_scale"):
-        StochasticUNetModel(noise_scale=float("nan"))
+        UNetModel(noise_scale=float("nan"))
