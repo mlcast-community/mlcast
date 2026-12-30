@@ -13,6 +13,8 @@ from .fiddlers import (
     use_mlflow_logger,
     use_random_sampler,
     use_ratio_splits,
+    use_stochastic_unet,
+    use_unet,
 )
 from .loader import load_yaml_config
 from .orchestrator import train_from_config
@@ -29,4 +31,6 @@ __all__ = [
     "use_ratio_splits",
     "use_mlflow_logger",
     "use_anon_s3_dataset",
+    "use_unet",
+    "use_stochastic_unet",
 ]

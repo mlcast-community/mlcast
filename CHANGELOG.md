@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- Add an autoregressive U-Net for deterministic and ensemble nowcasting
+  (`use_unet` and `use_stochastic_unet`).
+
 ## v0.2.0 - 2026-11-04
 
 This release folds the dataset sampler into `mlcast`: `mlcast build-sampling-index` and

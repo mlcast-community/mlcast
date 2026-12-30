@@ -20,6 +20,8 @@ from pytorch_lightning.loggers import MLFlowLogger
 
 from ..callbacks import LogSystemInfoCallback
 from ..data.source_data_datasets import SourceDataRandomSamplingDataset
+from ..models.unet import StochasticUNetModel, UNetModel
+from .consistency_checks import validate_unet_ensemble
 
 
 def set_variables(cfg: fdl.Config, standard_names: list[str]) -> None:
@@ -135,3 +137,77 @@ def use_mlflow_logger(cfg: fdl.Config) -> None:
         )
     cfg.trainer.logger = fdl.Config(MLFlowLogger, experiment_name=cfg.trainer.logger.name)
     cfg.trainer.callbacks.append(fdl.Config(LogSystemInfoCallback))
+
+
+def use_unet(cfg: fdl.Config, base_channels: int = 32, num_blocks: int = 4) -> None:
+    """Select the deterministic U-Net and train a single trajectory with MSE.
+
+    Parameters
+    ----------
+    cfg : fdl.Config
+        The Fiddle configuration to mutate.
+    base_channels : int, optional
+        Number of channels in the first U-Net level. Default is ``32``.
+    num_blocks : int, optional
+        Number of U-Net downsampling blocks. Default is ``4``.
+    """
+    dataset = cfg.data.dataset_factory
+    module = cfg.pl_module
+    module.network = fdl.Config(
+        UNetModel,
+        input_channels=len(dataset.standard_names),
+        input_steps=dataset.input_steps,
+        base_channels=base_channels,
+        num_blocks=num_blocks,
+    )
+    module.ensemble_size = 1
+    module.loss_class = "mse"
+    module.loss_params = None
+
+
+def use_stochastic_unet(
+    cfg: fdl.Config,
+    base_channels: int = 32,
+    num_blocks: int = 4,
+    noise_channels: int = 4,
+    noise_scale: float = 1.0,
+    ensemble_size: int = 4,
+    temporal_lambda: float = 0.01,
+) -> None:
+    """Select the U-Net ensemble and train with CRPS.
+
+    Set ``pl_module.loss_class`` to ``"afcrps"`` after this fiddler to use almost-fair CRPS.
+
+    Parameters
+    ----------
+    cfg : fdl.Config
+        The Fiddle configuration to mutate.
+    base_channels : int, optional
+        Number of channels in the first U-Net level. Default is ``32``.
+    num_blocks : int, optional
+        Number of U-Net downsampling blocks. Default is ``4``.
+    noise_channels : int, optional
+        Number of random noise channels. Default is ``4``.
+    noise_scale : float, optional
+        Standard deviation multiplier for Gaussian noise. Default is ``1.0``.
+    ensemble_size : int, optional
+        Number of ensemble members used during training. Default is ``4``.
+    temporal_lambda : float, optional
+        Weight of the penalty on changes between frames. Set to zero for a one-step forecast.
+    """
+    dataset = cfg.data.dataset_factory
+    module = cfg.pl_module
+    num_vars = len(dataset.standard_names)
+    validate_unet_ensemble(num_vars, ensemble_size, temporal_lambda)
+    module.network = fdl.Config(
+        StochasticUNetModel,
+        input_channels=num_vars,
+        input_steps=dataset.input_steps,
+        base_channels=base_channels,
+        num_blocks=num_blocks,
+        noise_channels=noise_channels,
+        noise_scale=noise_scale,
+    )
+    module.ensemble_size = ensemble_size
+    module.loss_class = "crps"
+    module.loss_params = {"temporal_lambda": temporal_lambda}
