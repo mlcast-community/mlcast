@@ -11,8 +11,12 @@ Call ``validate_config(cfg)`` explicitly after all fiddlers have been
 applied and before handing the config off to the training orchestrator.
 """
 
+import math
+
 import fiddle as fdl
 from loguru import logger
+
+from ..models.unet import UNetModel
 
 
 def validate_config(cfg: fdl.Config) -> None:
@@ -86,3 +90,37 @@ def validate_config(cfg: fdl.Config) -> None:
             f"Contract 4 violated: dataset_factory.return_mask ({dataset_factory.return_mask}) "
             f"must match pl_module.masked_loss ({pl_module.masked_loss})."
         )
+
+    # Contract 5: The U-Net stacks a fixed number of frames in its first convolution.
+    network_cls = fdl.get_callable(network) if isinstance(network, fdl.Buildable) else None
+    if network_cls is not UNetModel:
+        return
+    if network.input_steps != dataset_factory.input_steps:
+        raise ValueError(
+            f"U-Net input_steps ({network.input_steps}) must match dataset input_steps "
+            f"({dataset_factory.input_steps}). Set the dataset window before selecting the U-Net."
+        )
+
+    # Later flags can override the settings chosen by a fiddler.
+    if network.noise_channels == 0:
+        if pl_module.ensemble_size != 1:
+            raise ValueError("Deterministic U-Net training requires ensemble_size=1.")
+        # CRPS treats the channel axis as members. For a deterministic model these are variables.
+        loss = str(pl_module.loss_class).lower()
+        if loss == "afcrps" or (loss == "crps" and num_vars > 1):
+            raise ValueError("Select an ensemble with use_unet(ensemble_size=4) for afCRPS or ensemble CRPS.")
+    else:
+        temporal_lambda = (pl_module.loss_params or {}).get("temporal_lambda", 0)
+        validate_unet_ensemble(num_vars, pl_module.ensemble_size, temporal_lambda)
+        if temporal_lambda > 0 and dataset_factory.forecast_steps < 2:
+            raise ValueError("A positive temporal_lambda requires at least two forecast steps.")
+
+
+def validate_unet_ensemble(num_vars: int, ensemble_size: int, temporal_lambda: float) -> None:
+    """Check the U-Net ensemble settings shared by the fiddler and final config."""
+    if num_vars != 1:
+        raise ValueError("U-Net ensembles require exactly one dataset variable.")
+    if ensemble_size < 2:
+        raise ValueError("U-Net ensemble training requires ensemble_size >= 2.")
+    if not math.isfinite(temporal_lambda) or temporal_lambda < 0:
+        raise ValueError("temporal_lambda must be finite and non-negative.")

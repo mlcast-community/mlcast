@@ -20,6 +20,8 @@ from pytorch_lightning.loggers import MLFlowLogger
 
 from ..callbacks import LogSystemInfoCallback
 from ..data.source_data_datasets import SourceDataRandomSamplingDataset
+from ..models.unet import UNetModel
+from .consistency_checks import validate_unet_ensemble
 
 
 def set_variables(cfg: fdl.Config, standard_names: list[str]) -> None:
@@ -135,3 +137,56 @@ def use_mlflow_logger(cfg: fdl.Config) -> None:
         )
     cfg.trainer.logger = fdl.Config(MLFlowLogger, experiment_name=cfg.trainer.logger.name)
     cfg.trainer.callbacks.append(fdl.Config(LogSystemInfoCallback))
+
+
+def use_unet(
+    cfg: fdl.Config,
+    base_channels: int = 32,
+    num_blocks: int = 4,
+    ensemble_size: int = 1,
+    noise_channels: int = 4,
+    noise_scale: float = 1.0,
+    temporal_lambda: float = 0.01,
+) -> None:
+    """Select a deterministic U-Net with MSE or a U-Net ensemble with CRPS.
+
+    Set ``pl_module.loss_class`` to ``"afcrps"`` after this fiddler to use almost-fair CRPS.
+
+    Parameters
+    ----------
+    cfg : fdl.Config
+        The Fiddle configuration to mutate.
+    base_channels : int, optional
+        Number of channels in the first U-Net level. Default is ``32``.
+    num_blocks : int, optional
+        Number of U-Net downsampling blocks. Default is ``4``.
+    ensemble_size : int, optional
+        One selects deterministic training. Larger values select ensemble training.
+    noise_channels : int, optional
+        Number of noise channels per ensemble member. Default is ``4``.
+    noise_scale : float, optional
+        Standard deviation multiplier for Gaussian noise. Default is ``1.0``.
+    temporal_lambda : float, optional
+        Weight of the penalty on changes between frames. Set to zero for a one-step forecast.
+    """
+    dataset = cfg.data.dataset_factory
+    module = cfg.pl_module
+    num_vars = len(dataset.standard_names)
+    if ensemble_size < 1:
+        raise ValueError("ensemble_size must be at least 1.")
+    if ensemble_size > 1:
+        validate_unet_ensemble(num_vars, ensemble_size, temporal_lambda)
+        if noise_channels < 1:
+            raise ValueError("U-Net ensembles require at least one noise channel.")
+    module.network = fdl.Config(
+        UNetModel,
+        input_channels=num_vars,
+        input_steps=dataset.input_steps,
+        base_channels=base_channels,
+        num_blocks=num_blocks,
+        noise_channels=noise_channels if ensemble_size > 1 else 0,
+        noise_scale=noise_scale,
+    )
+    module.ensemble_size = ensemble_size
+    module.loss_class = "crps" if ensemble_size > 1 else "mse"
+    module.loss_params = {"temporal_lambda": temporal_lambda} if ensemble_size > 1 else None

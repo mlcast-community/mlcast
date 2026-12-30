@@ -275,6 +275,7 @@ experiment.run()              # trainer.fit() + trainer.test()
 | `toggle_masking` | `enabled` | Toggles masked-loss mode by setting both `dataset_factory.return_mask` and `pl_module.masked_loss` to the same value |
 | `use_anon_s3_dataset` | `zarr_path`, `endpoint_url` | Points the dataset at an anonymous S3 object store; sets `zarr_path` and the required `storage_options` together |
 | `use_ratio_splits` | `train`, `val` | Sets fraction-based train/val/test time splits on the data module (test = 1 − train − val) |
+| `use_unet` | `base_channels`, `num_blocks`, `ensemble_size`, `noise_channels`, `noise_scale`, `temporal_lambda` | Selects a deterministic U-Net (MSE) or a single-variable ensemble (CRPS) |
 | `use_random_sampler` | *(none)* | Switches the dataset factory to the on-the-fly random sampler (useful during development when no precomputed sampling index is available) |
 
 ## Preparing training data
@@ -385,7 +386,8 @@ mlcast/
 │   │       ├── sampling_index_spec.py   # Sampling index schema + validation (the contract)
 │   │       └── units.py                 # Data-kind + wet-threshold detection
 │   └── models/
-│       └── convgru.py                   # ConvGRU encoder-decoder
+│       ├── convgru.py                   # ConvGRU encoder-decoder
+│       └── unet.py                      # Autoregressive U-Nets
 ├── tests/
 ├── pyproject.toml
 └── README.md
@@ -429,6 +431,34 @@ concatenated along the channel dimension.
 
 ![ConvGruModel stochastic architecture](docs/architectures/convgru-stochastic.png)
 
+### Autoregressive U-Net
+
+`UNetModel` stacks the input frames along the channel axis and uses a 2D
+encoder-decoder with skip connections to predict the next frame. At each step,
+the window drops the oldest frame and appends the prediction.
+The full network runs once per forecast step.
+
+`use_unet` selects deterministic training with MSE by default. Setting
+`ensemble_size` above one adds independent Gaussian noise channels for each
+member at each step. Ensemble training supports one forecast variable.
+Validation and testing use ten members for ensembles and one forecast for
+the deterministic model.
+
+Set the input window before selecting the model. This example prints the
+configuration for four input frames and twenty forecast steps.
+
+```bash
+mlcast train \
+    --config set:data.dataset_factory.input_steps=4 \
+    --config set:data.dataset_factory.forecast_steps=20 \
+    --config "fiddler:use_unet(ensemble_size=4)" \
+    --print_config_and_exit
+```
+
+The ensemble uses CRPS by default. To use almost-fair CRPS (α = 0.95),
+add `--config "set:pl_module.loss_class='afcrps'"` after the fiddler.
+Both use a temporal penalty weight of 0.01. For a one-step forecast, select
+the ensemble with `--config "fiddler:use_unet(ensemble_size=4,temporal_lambda=0.0)"`.
 
 ### Custom network interface
 
