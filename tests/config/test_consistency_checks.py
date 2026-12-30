@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from loguru import logger
 
-from mlcast.config import training_experiment, validate_config
+from mlcast.config import set_variables, training_experiment, use_unet, validate_config
 from mlcast.data.source_data_datasets import SourceDataIndexedDataset
 
 
@@ -81,3 +81,71 @@ def test_dataset_forecast_steps_guard() -> None:
             input_steps=0,
             forecast_steps=5,
         )
+
+
+def test_unet_rejects_input_window_override() -> None:
+    cfg = training_experiment.as_buildable()
+    use_unet(cfg)
+    cfg.data.dataset_factory.input_steps += 1
+    with pytest.raises(ValueError, match="input_steps"):
+        validate_config(cfg)
+
+
+def test_unet_variable_override() -> None:
+    cfg = training_experiment.as_buildable()
+    use_unet(cfg, ensemble_size=4)
+    set_variables(cfg, ["rainfall_flux", "equivalent_reflectivity_factor"])
+    with pytest.raises(ValueError, match="exactly one dataset variable"):
+        validate_config(cfg)
+    use_unet(cfg)
+    assert cfg.pl_module.network.input_channels == 2
+    assert cfg.pl_module.loss_params is None
+    validate_config(cfg)
+
+
+def test_unet_rejects_inconsistent_ensemble_size() -> None:
+    cfg = training_experiment.as_buildable()
+    use_unet(cfg, ensemble_size=4)
+    cfg.pl_module.ensemble_size = 1
+    with pytest.raises(ValueError, match="ensemble_size"):
+        validate_config(cfg)
+    use_unet(cfg)
+    cfg.pl_module.loss_class = "crps"
+    cfg.pl_module.ensemble_size = 4
+    with pytest.raises(ValueError, match="ensemble_size"):
+        validate_config(cfg)
+
+
+@pytest.mark.parametrize("loss_class", ["crps", "afcrps"])
+def test_deterministic_unet_rejects_ensemble_loss(loss_class: str) -> None:
+    cfg = training_experiment.as_buildable()
+    if loss_class == "crps":
+        set_variables(cfg, ["rainfall_flux", "equivalent_reflectivity_factor"])
+    use_unet(cfg)
+    cfg.pl_module.loss_class = loss_class
+    with pytest.raises(ValueError, match="use_unet"):
+        validate_config(cfg)
+
+
+@pytest.mark.parametrize("loss_class", ["crps", "afcrps"])
+def test_unet_temporal_loss_needs_two_frames(loss_class: str) -> None:
+    cfg = training_experiment.as_buildable()
+    cfg.data.dataset_factory.forecast_steps = 1
+    use_unet(cfg, ensemble_size=4)
+    cfg.pl_module.loss_class = loss_class
+    with pytest.raises(ValueError, match="temporal_lambda"):
+        validate_config(cfg)
+    use_unet(cfg, ensemble_size=4, temporal_lambda=0.0)
+    cfg.pl_module.loss_class = loss_class
+    validate_config(cfg)
+
+
+@pytest.mark.parametrize("value", [-0.1, float("nan"), float("inf")])
+def test_unet_rejects_invalid_temporal_weight(value: float) -> None:
+    cfg = training_experiment.as_buildable()
+    with pytest.raises(ValueError, match="temporal_lambda"):
+        use_unet(cfg, ensemble_size=4, temporal_lambda=value)
+    use_unet(cfg, ensemble_size=4)
+    cfg.pl_module.loss_params = {"temporal_lambda": value}
+    with pytest.raises(ValueError, match="temporal_lambda"):
+        validate_config(cfg)
